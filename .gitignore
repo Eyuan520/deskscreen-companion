@@ -1,0 +1,16 @@
+# .NET
+**/bin/
+**/obj/
+.vs/
+*.user
+
+# Android
+android/.gradle/
+android/**/build/
+android/local.properties
+*.iml
+.idea/
+
+# Local runtime data
+logs/
+*.log

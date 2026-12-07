@@ -1,0 +1,31 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
+    <CsWinRTGenerateProjection>false</CsWinRTGenerateProjection>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.1" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.21" />
+    <!-- 副屏镜像：DXGI 桌面复制采集与 Media Foundation H.264 硬编。 -->
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
+    <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 内置 platform-tools，保证换一台电脑无需安装 Android SDK 也能直连平板。 -->
+    <EmbeddedResource Include="Resources\platform-tools\adb.exe" LogicalName="PcCompanion.Adb.platform-tools.adb.exe" />
+    <EmbeddedResource Include="Resources\platform-tools\AdbWinApi.dll" LogicalName="PcCompanion.Adb.platform-tools.AdbWinApi.dll" />
+    <EmbeddedResource Include="Resources\platform-tools\AdbWinUsbApi.dll" LogicalName="PcCompanion.Adb.platform-tools.AdbWinUsbApi.dll" />
+    <!-- 内置 Virtual Display Driver：MIT，SignPath 签名；首次启用扩展屏时经 UAC 安装。 -->
+    <EmbeddedResource Include="Resources\vdd\MttVDD.cat" LogicalName="PcCompanion.Vdd.MttVDD.cat" />
+    <EmbeddedResource Include="Resources\vdd\MttVDD.dll" LogicalName="PcCompanion.Vdd.MttVDD.dll" />
+    <EmbeddedResource Include="Resources\vdd\MttVDD.inf" LogicalName="PcCompanion.Vdd.MttVDD.inf" />
+    <EmbeddedResource Include="Resources\vdd\vdd_settings.xml" LogicalName="PcCompanion.Vdd.vdd_settings.xml" />
+  </ItemGroup>
+
+</Project>
