@@ -40,7 +40,7 @@
 ## 快速开始
 
 1. 电脑运行 `publish/DesktopCompanion/DesktopCompanion.exe`，窗口可关闭驻留托盘。
-2. 平板安装 `publish/Android/DesktopCompanion-0.6.0.apk`。
+2. 平板安装 `publish/Android/DesktopCompanion-0.7.1.apk`。
 3. 用数据线直连电脑，在平板开发者选项中开启 USB 调试，并在弹窗中点“允许”。
 4. 平板自动连接并进入主舞台；首次启动会显示连接引导。
 
@@ -65,7 +65,7 @@
 | `AdbPath` | 空 | 指定 adb 可执行文件路径，留空则自动查找 |
 | `Serial` | 空 | 多设备时指定序列号 |
 | `OnlineLookupEnabled` | `true` | 关闭后 PC 不发起任何外联请求（在线歌词与封面） |
-| `NeteaseCloudMusicApiUrl` | `http://127.0.0.1:3000` | 留空即跳过该歌词源 |
+| `NeteaseCloudMusicApiUrl` | `http://127.0.0.1:3000` | 自建歌词源地址，优先级在 QQ 音乐官方之后；留空即跳过 |
 | `Mirror.Port` | `17862` | 副屏视频端口 |
 
 ## 从源码构建

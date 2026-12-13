@@ -1,15 +1,20 @@
 package com.deskscreen.companion.ui.settings
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,8 +25,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +45,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.deskscreen.companion.BuildConfig
 import com.deskscreen.companion.connection.ConnectionUiState
 import com.deskscreen.companion.ui.FluidDrawer
 import com.deskscreen.companion.ui.LocalCompactLayout
@@ -47,6 +58,7 @@ import com.deskscreen.companion.ui.components.MinimalPillButton
 import com.deskscreen.companion.ui.components.MinimalSection
 import com.deskscreen.companion.ui.components.MinimalSwitch
 import com.deskscreen.companion.ui.components.MinimalToggleRow
+import com.deskscreen.companion.ui.components.liquidGlass
 import com.deskscreen.companion.ui.help.HelpDialog
 import com.deskscreen.companion.ui.local.ToolsUiState
 import com.deskscreen.companion.weather.WeatherUiState
@@ -58,6 +70,7 @@ private val BrightnessOptions = listOf("跟随系统", "低", "中", "高")
 private val ScreenTimeoutLabels = listOf("跟随系统", "5 分钟", "15 分钟", "30 分钟", "常亮")
 private val ScreenTimeoutValues = listOf(0, 5, 15, 30, -1)
 private val FontScaleOptions = listOf("标准", "大", "特大")
+private const val FeedbackEmail = "3066680645@qq.com"
 
 @Composable
 fun SettingsLayer(
@@ -149,6 +162,7 @@ private fun SettingsPanel(
         mutableStateOf(isBatteryUnrestricted(powerManager, context))
     }
     var showHelp by rememberSaveable { mutableStateOf(false) }
+    var showFeedback by rememberSaveable { mutableStateOf(false) }
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted -> notificationsGranted = granted }
@@ -341,17 +355,79 @@ private fun SettingsPanel(
                 }
             }
 
-            MinimalSection(title = "帮助") {
-                MinimalPillButton(
-                    text = "常见问题",
-                    onClick = { showHelp = true },
-                )
+            MinimalSection(title = "帮助与反馈") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MinimalPillButton(
+                        text = "常见问题",
+                        onClick = { showHelp = true },
+                    )
+                    MinimalPillButton(
+                        text = "反馈",
+                        onClick = { showFeedback = true },
+                    )
+                }
             }
         }
     }
 
     if (showHelp) {
         HelpDialog(onDismiss = { showHelp = false })
+    }
+
+    if (showFeedback) {
+        FeedbackDialog(
+            onCopy = { copyFeedbackEmail(context) },
+            onSend = { sendFeedbackEmail(context) },
+            onDismiss = { showFeedback = false },
+        )
+    }
+}
+
+/** 反馈面板：展示邮箱，提供复制与发送两个明确动作，避免误入未配置的邮件引导页。 */
+@Composable
+private fun FeedbackDialog(
+    onCopy: () -> Unit,
+    onSend: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(24.dp)
+                .widthIn(max = 420.dp)
+                .liquidGlass(
+                    shape = RoundedCornerShape(24.dp),
+                    darken = 0.86f,
+                    elevation = 24.dp,
+                )
+                .padding(24.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "反馈",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    MinimalCloseButton(onClick = onDismiss)
+                }
+                Text(
+                    text = FeedbackEmail,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.9f),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MinimalPillButton(text = "复制邮箱", onClick = onCopy)
+                    MinimalPillButton(text = "发送邮件", onClick = onSend)
+                }
+            }
+        }
     }
 }
 
@@ -419,6 +495,26 @@ private fun openBatteryOptimizationSettings(context: Context) {
     val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
     runCatching { context.startActivity(request) }
         .onFailure { runCatching { context.startActivity(fallback) } }
+}
+
+/** 把反馈邮箱复制到剪贴板。 */
+private fun copyFeedbackEmail(context: Context) {
+    context.getSystemService(ClipboardManager::class.java)
+        ?.setPrimaryClip(ClipData.newPlainText("反馈邮箱", FeedbackEmail))
+    Toast.makeText(context, "反馈邮箱已复制", Toast.LENGTH_SHORT).show()
+}
+
+/** 打开邮件客户端撰写反馈；没有邮件应用时退回复制地址。 */
+private fun sendFeedbackEmail(context: Context) {
+    val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$FeedbackEmail")).apply {
+        putExtra(Intent.EXTRA_SUBJECT, "桌面伴侣反馈")
+        putExtra(
+            Intent.EXTRA_TEXT,
+            "\n\n---\n版本：${BuildConfig.VERSION_NAME}\n设备：${Build.MODEL}\nAndroid：${Build.VERSION.RELEASE}",
+        )
+    }
+    runCatching { context.startActivity(intent) }
+        .onFailure { copyFeedbackEmail(context) }
 }
 
 private fun weatherStatusText(weather: WeatherUiState): String {

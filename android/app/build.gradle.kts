@@ -23,8 +23,8 @@ android {
         applicationId = "com.deskscreen.companion"
         minSdk = 35
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.6.0"
+        versionCode = 5
+        versionName = "0.7.1"
 
         buildConfigField("String", "QWEATHER_API_KEY", "\"$qweatherApiKey\"")
 

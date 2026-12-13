@@ -93,8 +93,18 @@ fun CompanionRoot(
     var interactionNonce by remember { mutableIntStateOf(0) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val musicState by connectionViewModel.musicState.collectAsStateWithLifecycle()
-    val musicLive = connectionState.status == TabletStatus.PLAYING ||
+    val statusMusicLive = connectionState.status == TabletStatus.PLAYING ||
         connectionState.status == TabletStatus.PAUSED
+    // 切歌瞬间播放器状态会短暂跌落，离开播放页需持续 2 秒才真正切走，避免页面闪烁。
+    var musicLive by remember { mutableStateOf(statusMusicLive) }
+    LaunchedEffect(statusMusicLive) {
+        if (statusMusicLive) {
+            musicLive = true
+        } else {
+            delay(2_000)
+            musicLive = false
+        }
+    }
     val timerActive = tools.pomodoro.running || tools.countdown.running || tools.stopwatch.running
     val openFunction: (StageFunction) -> Unit = { function ->
         lastInteractionMs = System.currentTimeMillis()

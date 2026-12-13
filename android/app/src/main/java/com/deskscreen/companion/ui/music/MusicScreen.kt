@@ -49,8 +49,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -114,9 +116,18 @@ fun MusicScreen(
     showBackdrop: Boolean = true,
     clockVisible: Boolean = true,
 ) {
-    val musicState by viewModel.musicState.collectAsStateWithLifecycle()
-    val media = musicState.media
-    if (media == null) {
+    val liveState by viewModel.musicState.collectAsStateWithLifecycle()
+    // 切歌瞬间媒体信息会短暂清空：缓存最后一次有效画面并继续显示，
+    // 配合外层的 1 秒离开缓冲，播放页保持原样而不是闪成黑屏转圈。
+    var lastFrame by remember { mutableStateOf<MusicUiState?>(null) }
+    SideEffect {
+        if (liveState.media != null) {
+            lastFrame = liveState
+        }
+    }
+    val musicState = if (liveState.media != null) liveState else lastFrame
+    val media = musicState?.media
+    if (musicState == null || media == null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

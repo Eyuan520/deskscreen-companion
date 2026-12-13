@@ -178,8 +178,8 @@ public sealed class CompanionRuntime : IAsyncDisposable
                             Write(
                                 LogLevel.Information,
                                 string.IsNullOrWhiteSpace(_config.NeteaseCloudMusicApiUrl)
-                                    ? "在线歌词源：网易云官方 → LRCLIB（未配置 NeteaseCloudMusicApi）。"
-                                    : $"在线歌词源：NeteaseCloudMusicApi（{_config.NeteaseCloudMusicApiUrl}）→ 网易云官方 → LRCLIB。");
+                                    ? "在线歌词源：QQ 音乐官方 → 网易云官方 → LRCLIB（未配置 NeteaseCloudMusicApi）。"
+                                    : $"在线歌词源：QQ 音乐官方 → NeteaseCloudMusicApi（{_config.NeteaseCloudMusicApiUrl}）→ 网易云官方 → LRCLIB。");
                         }
                         else
                         {

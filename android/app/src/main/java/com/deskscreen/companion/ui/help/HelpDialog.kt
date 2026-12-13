@@ -103,7 +103,7 @@ private val HelpTopics = listOf(
     HelpTopic(
         "歌词加载很慢或经常失败",
         """
-        在线歌词按“本机 NeteaseCloudMusicApi → 网易云官方 → LRCLIB”顺序尝试，可自建首选源提高命中率：
+        在线歌词按“QQ 音乐官方 → 本机 NeteaseCloudMusicApi → 网易云官方 → LRCLIB”顺序尝试，可自建首选源提高命中率：
         1. 安装 Node.js，LTS 版本即可。
         2. 打开命令行执行：npx NeteaseCloudMusicApi@latest
         3. 出现 http://localhost:3000 即启动成功，保持窗口不要关闭。

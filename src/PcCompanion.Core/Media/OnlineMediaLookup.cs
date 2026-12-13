@@ -29,6 +29,7 @@ public sealed class OnlineMediaLookup : IOnlineMediaLookup, IDisposable
     private const int MaxLyricsBytes = 512 * 1024;
     private const int MaxCacheEntries = 32;
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan QqBudget = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan NeteaseApiBudget = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan NeteaseBudget = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan CatalogBudget = TimeSpan.FromSeconds(6);
@@ -81,8 +82,13 @@ public sealed class OnlineMediaLookup : IOnlineMediaLookup, IDisposable
         OnlineMediaMetadata? result;
         try
         {
-            // 歌词三层并行取回、按优先级采用：自建 NeteaseCloudMusicApi → 网易云官方 → LRCLIB。
+            // 歌词四层并行取回、按优先级采用：
+            // QQ 音乐官方 → 自建 NeteaseCloudMusicApi → 网易云官方 → LRCLIB。
             // 并行可避免高优先级信源超时后整体串行等待；Deezer 等目录服务也不能占用歌词预算。
+            var qqLyricsTask = SafeAsync(
+                token => LookupQqLyricsAsync(title, artist, album, token),
+                QqBudget,
+                cancellationToken);
             var apiLyricsTask = SafeAsync(
                 token => LookupNeteaseApiLyricsAsync(title, artist, album, token),
                 NeteaseApiBudget,
@@ -96,7 +102,7 @@ public sealed class OnlineMediaLookup : IOnlineMediaLookup, IDisposable
                 token => LookupLyricsAsync(title, artist, token),
                 LyricsBudget,
                 cancellationToken);
-            await Task.WhenAll(apiLyricsTask, neteaseTask, lyricsTask).ConfigureAwait(false);
+            await Task.WhenAll(qqLyricsTask, apiLyricsTask, neteaseTask, lyricsTask).ConfigureAwait(false);
 
             var netease = await neteaseTask.ConfigureAwait(false);
             var catalog = netease is not null
@@ -105,7 +111,8 @@ public sealed class OnlineMediaLookup : IOnlineMediaLookup, IDisposable
                     token => LookupCatalogAsync(title, artist, album, token),
                     CatalogBudget,
                     cancellationToken).ConfigureAwait(false);
-            var lyricText = await apiLyricsTask.ConfigureAwait(false);
+            var lyricText = await qqLyricsTask.ConfigureAwait(false);
+            lyricText ??= await apiLyricsTask.ConfigureAwait(false);
             lyricText ??= netease?.Lyrics;
             lyricText ??= await lyricsTask.ConfigureAwait(false);
 
@@ -225,6 +232,213 @@ public sealed class OnlineMediaLookup : IOnlineMediaLookup, IDisposable
 
         var lyrics = Normalize(ReadString(lrc, "lyric"));
         return IsInstrumentalPlaceholder(lyrics) ? null : lyrics;
+    }
+
+    /// <summary>
+    /// 通过 QQ 音乐官方接口取歌词：先按歌名 + 歌手搜索，再用专辑校验版本，
+    /// 最后按 songmid 拉取 LRC。接口需要 y.qq.com 来源页，失败时交给后续图层。
+    /// </summary>
+    private async Task<string?> LookupQqLyricsAsync(
+        string title,
+        string artist,
+        string album,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return null;
+        }
+
+        var term = string.IsNullOrWhiteSpace(artist) ? title : $"{title} {artist}";
+        var searchUrl = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp" +
+            $"?format=json&n=10&p=1&cr=1&g_tk=5381&w={Uri.EscapeDataString(term)}";
+        using var searchResponse = await GetQqAsync(searchUrl, cancellationToken).ConfigureAwait(false);
+        if (!searchResponse.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var searchBody = await ReadStringAsync(searchResponse, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(searchBody))
+        {
+            return null;
+        }
+
+        // 无结果时 QQ 可能返回纯文本而不是 JSON，直接放弃该层，避免无谓告警。
+        var searchJson = StripJsonp(searchBody);
+        if (!searchJson.StartsWith('{'))
+        {
+            return null;
+        }
+
+        using var searchDocument = JsonDocument.Parse(searchJson);
+        if (!searchDocument.RootElement.TryGetProperty("data", out var data) ||
+            data.ValueKind != JsonValueKind.Object ||
+            !data.TryGetProperty("song", out var songNode) ||
+            songNode.ValueKind != JsonValueKind.Object ||
+            !songNode.TryGetProperty("list", out var list) ||
+            list.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        string? songMid = null;
+        var bestScore = 0;
+        foreach (var candidate in list.EnumerateArray())
+        {
+            if (!Matches(title, ReadString(candidate, "songname")))
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(artist) && !QqArtistMatches(artist, candidate))
+            {
+                continue;
+            }
+
+            // 与其它歌词源一致：专辑不一致的 Live/翻唱版本不采信。
+            var score = string.IsNullOrWhiteSpace(album)
+                ? 1
+                : AlbumMatchScore(album, ReadString(candidate, "albumname"));
+            if (score == 0)
+            {
+                continue;
+            }
+
+            var mid = ReadString(candidate, "songmid");
+            if (string.IsNullOrWhiteSpace(mid))
+            {
+                continue;
+            }
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                songMid = mid;
+                if (score == 2)
+                {
+                    break;
+                }
+            }
+        }
+
+        if (songMid is null)
+        {
+            return null;
+        }
+
+        var lyricUrl = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg" +
+            $"?songmid={Uri.EscapeDataString(songMid)}&format=json&nobase64=1&g_tk=5381";
+        using var lyricResponse = await GetQqAsync(lyricUrl, cancellationToken).ConfigureAwait(false);
+        if (!lyricResponse.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var lyricBody = await ReadStringAsync(lyricResponse, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(lyricBody))
+        {
+            return null;
+        }
+
+        // 无歌词时返回 "Lyric not found" 之类的纯文本，按无结果处理。
+        var lyricJson = StripJsonp(lyricBody);
+        if (!lyricJson.StartsWith('{'))
+        {
+            return null;
+        }
+
+        using var lyricDocument = JsonDocument.Parse(lyricJson);
+        var lyrics = Normalize(DecodeQqLyric(ReadString(lyricDocument.RootElement, "lyric")));
+        if (string.IsNullOrWhiteSpace(lyrics) || IsInstrumentalPlaceholder(lyrics))
+        {
+            return null;
+        }
+
+        return lyrics;
+    }
+
+    private async Task<HttpResponseMessage> GetQqAsync(string url, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36");
+        request.Headers.TryAddWithoutValidation("Referer", "https://y.qq.com/");
+        request.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
+        return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<string?> ReadStringAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>QQ 接口可能返回 JSONP，也可能直接返回 JSON；只有回调外壳在前时才剥离。</summary>
+    private static string StripJsonp(string body)
+    {
+        var trimmed = body.Trim();
+        var firstParen = trimmed.IndexOf('(');
+        var firstBrace = trimmed.IndexOf('{');
+        if (firstParen >= 0 &&
+            (firstBrace < 0 || firstParen < firstBrace) &&
+            trimmed.EndsWith(")", StringComparison.Ordinal))
+        {
+            return trimmed[(firstParen + 1)..^1];
+        }
+
+        return trimmed;
+    }
+
+    /// <summary>歌词可能带 HTML 实体或 base64 编码，统一还原为纯文本 LRC。</summary>
+    private static string? DecodeQqLyric(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var decoded = WebUtility.HtmlDecode(raw).Replace("\\n", "\n", StringComparison.Ordinal);
+        if (decoded.Contains('[', StringComparison.Ordinal))
+        {
+            return decoded;
+        }
+
+        // 未识别到时间标签时，尝试按 base64 还原一次。
+        try
+        {
+            var bytes = Convert.FromBase64String(decoded.Trim());
+            var text = Encoding.UTF8.GetString(bytes);
+            return text.Contains('[', StringComparison.Ordinal) ? text : decoded;
+        }
+        catch (FormatException)
+        {
+            return decoded;
+        }
+    }
+
+    private static bool QqArtistMatches(string artist, JsonElement candidate)
+    {
+        if (!candidate.TryGetProperty("singer", out var singers) ||
+            singers.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        foreach (var singer in singers.EnumerateArray())
+        {
+            if (Matches(artist, ReadString(singer, "name")))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private async Task<NeteaseMatch?> LookupNeteaseAsync(

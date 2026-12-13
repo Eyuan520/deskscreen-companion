@@ -14,7 +14,7 @@ public sealed class PcCompanionConfig
     public bool OnlineLookupEnabled { get; set; } = true;
 
     /// <summary>
-    /// 自建 NeteaseCloudMusicApi 服务地址（默认本机 3000 端口），作为首选在线歌词源。
+    /// 自建 NeteaseCloudMusicApi 服务地址（默认本机 3000 端口），作为 QQ 音乐官方之后的自建歌词源。
     /// 留空则跳过该层，直接使用网易云官方接口与 LRCLIB。
     /// </summary>
     public string? NeteaseCloudMusicApiUrl { get; set; } = "http://127.0.0.1:3000";

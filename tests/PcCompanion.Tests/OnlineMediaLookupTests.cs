@@ -352,6 +352,76 @@ public sealed class OnlineMediaLookupTests
         Assert.Empty(diagnostics);
     }
 
+    [Fact]
+    public async Task QqMusicLyrics_TakePriorityOverAllOtherSources()
+    {
+        var handler = new StubHandler()
+            .MapJson("client_search_cp",
+                """{"code":0,"data":{"song":{"list":[{"songmid":"003abc","songname":"花间","albumname":"活佛济公 电视剧原声专辑2","singer":[{"name":"徐嘉良"}]}]}}}""")
+            .MapJson("fcg_query_lyric_new.fcg",
+                "MusicJsonCallback({\"retcode\":0,\"code\":0,\"lyric\":\"[00:03.00]QQ &#26085; &#10;[00:06.00]QQ 歌词\"})")
+            .MapJson("127.0.0.1:3000/search",
+                """{"result":{"songs":[{"id":42,"name":"花间","artists":[{"name":"徐嘉良"}],"album":{"name":"活佛济公 电视剧原声专辑2"}}]}}""")
+            .MapJson("127.0.0.1:3000/lyric", """{"lrc":{"lyric":"[00:05.00]API 歌词"}}""")
+            .MapJson("music.163.com/api/search/get/web",
+                """{"result":{"songs":[{"id":7,"name":"花间","artists":[{"name":"徐嘉良"}]}]}}""")
+            .MapJson("music.163.com/api/song/lyric", """{"lrc":{"lyric":"[00:05.00]官方歌词"}}""")
+            .MapJson("lrclib.net/api/search",
+                """[{"trackName":"花间","artistName":"徐嘉良","syncedLyrics":"[00:05.00]LRCLIB 歌词"}]""");
+        using var lookup = new OnlineMediaLookup(
+            new HttpClient(handler),
+            neteaseCloudMusicApiUrl: "http://127.0.0.1:3000");
+
+        var metadata = await lookup.LookupAsync("花间", "徐嘉良", "活佛济公 电视剧原声专辑2");
+
+        Assert.NotNull(metadata);
+        Assert.Contains("QQ 歌词", metadata!.LyricText);
+        Assert.DoesNotContain("API 歌词", metadata.LyricText);
+        Assert.Contains(handler.Requests, url =>
+            url.Contains("songmid=003abc", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task QqMusicWrongAlbum_FallsBackToNeteaseApi()
+    {
+        var handler = new StubHandler()
+            .MapJson("client_search_cp",
+                """{"code":0,"data":{"song":{"list":[{"songmid":"003live","songname":"兰亭序","albumname":"演唱会现场","singer":[{"name":"周杰伦"}]}]}}}""")
+            .MapJson("127.0.0.1:3000/search",
+                """{"result":{"songs":[{"id":42,"name":"兰亭序","artists":[{"name":"周杰伦"}],"album":{"name":"魔杰座"}}]}}""")
+            .MapJson("127.0.0.1:3000/lyric", """{"lrc":{"lyric":"[00:05.00]API 歌词"}}""")
+            .MapJson("music.163.com/api/search/get/web",
+                """{"result":{"songs":[{"id":7,"name":"兰亭序","artists":[{"name":"周杰伦"}]}]}}""")
+            .MapJson("lrclib.net/api/search", "[]");
+        using var lookup = new OnlineMediaLookup(
+            new HttpClient(handler),
+            neteaseCloudMusicApiUrl: "http://127.0.0.1:3000");
+
+        var metadata = await lookup.LookupAsync("兰亭序", "周杰伦", "魔杰座");
+
+        Assert.NotNull(metadata);
+        Assert.Contains("API 歌词", metadata!.LyricText);
+        Assert.DoesNotContain(handler.Requests, url =>
+            url.Contains("fcg_query_lyric_new.fcg", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task QqMusicLyrics_ParsePlainJsonResponse()
+    {
+        var handler = new StubHandler()
+            .MapJson("client_search_cp",
+                """{"code":0,"data":{"song":{"list":[{"songmid":"00128N3r2SYKMF","songname":"兰亭序","albumname":"魔杰座","singer":[{"name":"周杰伦"}]}]}}}""")
+            .MapJson("fcg_query_lyric_new.fcg",
+                """{"retcode":0,"code":0,"lyric":"[ti:兰亭序]\n[00:06.51]词：方文山\n[00:26.07]兰亭临帖 行书如行云流水"}""")
+            .MapJson("lrclib.net/api/search", "[]");
+        using var lookup = new OnlineMediaLookup(new HttpClient(handler));
+
+        var metadata = await lookup.LookupAsync("兰亭序", "周杰伦", "魔杰座");
+
+        Assert.NotNull(metadata);
+        Assert.Contains("兰亭临帖", metadata!.LyricText);
+    }
+
     private sealed class ConnectionRefusedHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(

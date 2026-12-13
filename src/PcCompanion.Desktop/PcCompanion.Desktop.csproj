@@ -13,7 +13,7 @@
     <Company>e_yuan</Company>
     <Authors>e_yuan</Authors>
     <Copyright>© e_yuan</Copyright>
-    <Version>0.6.0</Version>
+    <Version>0.7.1</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!--
